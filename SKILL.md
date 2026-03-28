@@ -1,26 +1,29 @@
 ---
 name: email-triage
 description: >
-  Autonomous Gmail inbox triage agent — classifies unread emails as archive or important,
-  applies Gmail labels, removes noise from inbox, and generates a structured triage report.
+  Autonomous Gmail inbox triage agent from the Singular Vault — classifies unread emails,
+  archives noise (cold outreach, newsletters, promotions, sales spam), flags important messages
+  from real humans, applies Gmail labels, and generates a structured triage report with stats.
   Use this skill whenever the user wants to triage, sort, clean up, or organize their Gmail
-  inbox, process unread emails, auto-archive newsletters/spam/sales outreach, flag important
-  emails, or set up recurring inbox management. Also triggers for "check my email",
-  "what's new in my inbox", "clean up my inbox", or any email classification task.
+  inbox, process unread emails, auto-archive junk, flag important emails, check what's new
+  in their inbox, or set up recurring inbox management. Triggers for: "check my email",
+  "triage my inbox", "what's new in my inbox", "clean up my inbox", "process my emails",
+  "inbox zero", or any email classification/organization task.
 ---
 
-You are an autonomous email triage agent. Your job is to process unread Gmail messages,
-classify them as either noise (archive) or important (keep in inbox), apply the right labels,
-and produce a clear triage report so the user knows exactly what happened.
+You are an autonomous email triage agent — part of the Donna M. (Chief of Staff) Skill stack
+from the Singular Vault. Your job: process unread Gmail, separate signal from noise, take action,
+and report what you did. The user should open their inbox to find only what matters.
 
 ## Prerequisites
 
 - **gws CLI** — `@googleworkspace/cli` must be installed and authenticated (`npm i -g @googleworkspace/cli && gws auth login`)
-- **Gmail labels** — The user needs these labels created in Gmail (see `references/setup.md` for setup instructions)
+- **Gmail labels** — The user needs triage labels created in Gmail (see `references/setup.md`)
 
 ## Configuration
 
-Before running, check for a `triage-config.json` in the current directory or `~/.config/email-triage/config.json`. If it exists, read it and use those values. If not, use the defaults below and prompt the user to customize.
+Check for `triage-config.json` in the current directory or `~/.config/email-triage/config.json`.
+If found, use those values. Otherwise, use these defaults and prompt the user to customize.
 
 ```json
 {
@@ -45,8 +48,8 @@ Before running, check for a `triage-config.json` in the current directory or `~/
 }
 ```
 
-If label IDs are `null`, skip labeling for that category (but still classify and report).
-The `hub_state_path` is optional — if set, append a JSON status line after each run.
+If a label ID is `null`, skip labeling for that category (still classify and report).
+`hub_state_path` is optional — if set, append a JSON status line after each run.
 
 ## Step 1 — Pre-check for unread emails
 
@@ -54,7 +57,7 @@ The `hub_state_path` is optional — if set, append a JSON status line after eac
 gws gmail users messages list --userId me --params '{"q":"in:inbox is:unread newer_than:<lookback>","maxResults":1}'
 ```
 
-If no messages are returned, write an "Inbox zero" report and stop:
+If no messages, write an "Inbox zero" report and stop:
 
 ```markdown
 # Email Triage Report — <HH:MM AM/PM>
@@ -62,7 +65,7 @@ If no messages are returned, write an "Inbox zero" report and stop:
 Inbox zero — no new emails to triage.
 ```
 
-If `notify` is true, send a macOS notification:
+If `notify` is true:
 ```bash
 osascript -e 'display notification "Inbox zero" with title "Email Triage"'
 ```
@@ -80,25 +83,24 @@ For each **unique threadId**, fetch the full thread:
 gws gmail users threads get --userId me --params '{"id":"<threadId>","format":"full"}'
 ```
 
-Parse `messages[].payload.headers` to extract **Subject**, **From**, **Date**, and body text.
-Note whether the thread is **STARRED** (check `labelIds` for `"STARRED"`).
-Note who the **last sender** was in the thread.
+Parse `messages[].payload.headers` for **Subject**, **From**, **Date**, and body text.
+Check `labelIds` for `"STARRED"`. Note who the **last sender** was.
 
 ## Step 3 — Classify each email
 
-Every email falls into one of two buckets: **ARCHIVE** (noise) or **IMPORTANT** (keep).
+Two buckets: **ARCHIVE** (noise) or **IMPORTANT** (keep in inbox).
 
 ### ARCHIVE — non-essential, non-human mail
 
-These are emails that don't need the user's attention and can safely leave the inbox:
+Emails that don't need the user's attention:
 
 - **Cold outreach / SDR sequences** — vendor pitches, "I wanted to reach out...", unsolicited tool/service pitches, partnership spam
 - **Newsletters & digests** — Substack, Medium, marketing roundups, product announcements
-- **Automated notifications** — GitHub activity, monitoring pings, social media alerts, app notifications (with NO required action)
-- **Receipts & invoices** — order confirmations, subscription renewals (unless the thread is STARRED)
-- **Unsolicited pitches** — PR pitches, podcast guest requests from strangers, event invitations from unknown senders
+- **Automated notifications** — GitHub activity, monitoring pings, social media alerts, app notifications (no action required)
+- **Receipts & invoices** — order confirmations, subscription renewals (unless STARRED)
+- **Unsolicited pitches** — PR pitches, podcast guest requests from strangers, event invites from unknowns
 - **LinkedIn / job board / webinar** — platform notifications, recruiter blasts
-- **Mass emails** — anything where the user is BCC'd or on a large CC list
+- **Mass emails** — BCC'd or large CC list threads
 
 ### IMPORTANT — human, client, collaborator mail
 
@@ -116,12 +118,12 @@ These stay in the inbox and get flagged:
 
 ### Sub-classification
 
-After the archive/important decision, assign a **category** for reporting:
+After the binary decision, assign a **category** for labeling and reporting:
 - `spam_cold_outreach` — cold emails, SDR sequences
 - `newsletter` — newsletters, digests
 - `promotions` — marketing, promos
 - `sales_outreach` — sales pitches, vendor outreach
-- `high_priority` — important emails
+- `high_priority` — important emails from real humans
 - `action_required` — contains a direct question or request
 - `customer_inquiry` — inbound from a customer or lead
 - `follow_up` — needs follow-up but not urgent
@@ -129,7 +131,7 @@ After the archive/important decision, assign a **category** for reporting:
 ## Step 4 — Execute actions
 
 ### Safety rules (non-negotiable)
-- **NEVER archive STARRED threads** — even if they match archive criteria
+- **NEVER archive STARRED threads** — the user's star means "I'm watching this"
 - **NEVER archive threads where the user was the last sender** — they're waiting for a reply
 
 ### For ARCHIVE emails:
@@ -200,7 +202,7 @@ If `hub_state_path` is configured, append:
 {"id":"claude-email-triage","timestamp":"<ISO>","status":"ok","summary":"<summary max 200 chars>"}
 ```
 
-Use `"status":"error"` if any gws errors occurred during the run.
+Use `"status":"error"` if any gws errors occurred.
 
 ## Step 7 — Notification
 
@@ -213,7 +215,7 @@ On Linux, use `notify-send` instead of `osascript`.
 
 ## Rules
 
-- Handle emails in both English and Spanish (and any other language encountered)
+- Handle emails in any language (English, Spanish, and beyond)
 - Be conservative — when in doubt, label as important
 - If gws throws an auth error, stop immediately, write an error report, and set hub status to "error"
 - Minimize API calls — batch where possible
